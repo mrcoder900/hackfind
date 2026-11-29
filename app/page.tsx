@@ -61,7 +61,7 @@ export default function BestFitHackFinderPage() {
     experience: "Beginner",
     goal: "Portfolio & Learning",
     mode: "Online Only",
-    city: "Bengaluru",
+    city: "",
     teamSize: "Small Team (2-4)",
     freeOnly: true,
     maxResults: 5,
