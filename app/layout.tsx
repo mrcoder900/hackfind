@@ -16,6 +16,9 @@ export const metadata: Metadata = {
   title: "HackFinder — AI Best-Fit Hackathon Matcher",
   description:
     "Find the top hackathons tailored to your skills, goals, and schedule, with AI-generated 24-hour build plans.",
+  verification: {
+    google: "K_Se7mc-QK2mBZsFq0BFvsyg_g2I2WC-0TjOC3FE65M",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
