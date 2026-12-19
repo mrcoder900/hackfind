@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+export const maxDuration = 60;
+
 interface IdeaPlan {
   projectName: string;
   pitch: string;
@@ -8,20 +10,16 @@ interface IdeaPlan {
   whyItWins: string;
 }
 
-interface OpenRouterResponse {
-  choices?: Array<{
-    message?: {
-      content?: string;
+interface GeminiResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{
+        text?: string;
+      }>;
     };
   }>;
   error?: { message?: string };
 }
-
-const FREE_TEXT_MODELS = [
-  "nvidia/nemotron-3.5-lightning:free",
-  "baidu/ernie-5.5-flash-preview:free",
-  "openrouter/free",
-];
 
 function parseJsonObject(raw: string): IdeaPlan {
   const cleaned = raw
@@ -62,10 +60,10 @@ function parseJsonObject(raw: string): IdeaPlan {
 
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       return NextResponse.json(
-        { error: "Missing OPENROUTER_API_KEY in .env.local." },
+        { error: "Missing GEMINI_API_KEY in .env.local." },
         { status: 500 }
       );
     }
@@ -107,47 +105,42 @@ Return ONLY valid JSON with no markdown or extra text:
   "whyItWins": "1-sentence reason judges will remember this demo"
 }`;
 
-    let lastError =
-      "Free AI models are busy right now. Try again in 15 seconds.";
-
-    for (const model of FREE_TEXT_MODELS) {
-      try {
-        const res = await fetch(
-          "https://openrouter.ai/api/v1/chat/completions",
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              "Content-Type": "application/json",
-              "HTTP-Referer": "http://localhost:3000",
-              "X-Title": "HackFinder",
-            },
-            body: JSON.stringify({
-              model,
-              messages: [{ role: "user", content: prompt }],
-            }),
-            signal: AbortSignal.timeout(15000),
-          }
-        );
-
-        const data = (await res.json().catch(() => ({}))) as OpenRouterResponse;
-        if (!res.ok || data.error) {
-          lastError = data.error?.message || `HTTP ${res.status}`;
-          continue;
-        }
-
-        const content = data.choices?.[0]?.message?.content ?? "";
-        if (!content.trim()) continue;
-
-        const idea = parseJsonObject(content);
-        return NextResponse.json({ idea });
-      } catch (err) {
-        lastError =
-          err instanceof Error ? err.message : "Model request failed";
+    const res = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+          },
+        }),
+        signal: AbortSignal.timeout(25000),
       }
+    );
+
+    const data = (await res.json().catch(() => ({}))) as GeminiResponse;
+    if (!res.ok || data.error) {
+      return NextResponse.json(
+        { error: data.error?.message || `HTTP ${res.status}` },
+        { status: res.ok ? 502 : res.status }
+      );
     }
 
-    return NextResponse.json({ error: lastError }, { status: 502 });
+    const content = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    if (!content.trim()) {
+      return NextResponse.json(
+        { error: "Gemini returned an empty response. Try again." },
+        { status: 502 }
+      );
+    }
+
+    const idea = parseJsonObject(content);
+    return NextResponse.json({ idea });
   } catch (err) {
     return NextResponse.json(
       {
